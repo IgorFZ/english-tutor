@@ -31,7 +31,17 @@ def entries():
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="action", required=True)
-    sub.add_parser("preferences")
+    sub.add_parser("preferences", aliases=["settings"])
+    sub.add_parser("on")
+    sub.add_parser("off")
+    language = sub.add_parser("language")
+    language.add_argument("value")
+    correction = sub.add_parser("corrections")
+    correction.add_argument("value", choices=["occasional", "each-message"])
+    mode = sub.add_parser("mode")
+    mode.add_argument("value", choices=["grammar", "natural"])
+    logging = sub.add_parser("logging")
+    logging.add_argument("value", choices=["on", "off"])
     setting = sub.add_parser("set")
     setting.add_argument("key", choices=DEFAULTS)
     setting.add_argument("value")
@@ -39,6 +49,16 @@ def main():
     sub.add_parser("export")
     sub.add_parser("doctor")
     args = parser.parse_args()
+    shortcuts = {
+        "on": ("enabled", "true"), "off": ("enabled", "false"),
+        "language": ("explanation_language", getattr(args, "value", None)),
+        "corrections": ("frequency", getattr(args, "value", None)),
+        "mode": ("mode", getattr(args, "value", None)),
+        "logging": ("logging", "true" if getattr(args, "value", None) == "on" else "false"),
+    }
+    if args.action in shortcuts:
+        args.key, args.value = shortcuts[args.action]
+        args.action = "set"
     if args.action == "set":
         choices = {"enabled": ("true", "false"), "logging": ("true", "false"), "mode": ("grammar", "natural"), "frequency": ("each-message", "occasional")}
         if args.key in choices and args.value not in choices[args.key]:
@@ -50,7 +70,8 @@ def main():
         DATA.mkdir(parents=True, exist_ok=True, mode=0o700)
         CONFIG.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
         CONFIG.chmod(0o600)
-    elif args.action == "preferences":
+        print(f"{args.key}: {data[args.key]}")
+    elif args.action in ("preferences", "settings"):
         print(json.dumps(preferences(), indent=2))
     elif args.action == "export":
         print(json.dumps(entries(), indent=2, ensure_ascii=False))

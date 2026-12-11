@@ -13,6 +13,24 @@ for name in ("instructions.md", "hooks/tutor.py", "tutorctl.py"):
     destination.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(source / name, destination)
 
+# Install each entry point only if it is absent or was previously installed by us.
+marker = "english-tutor managed entry point"
+def managed_file(path, content):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.exists() and marker not in path.read_text(encoding="utf-8"):
+        raise SystemExit(f"Refusing to overwrite existing file: {path}")
+    path.write_text(content, encoding="utf-8")
+
+skill = (source / "skills/english-tutor/SKILL.md").read_text(encoding="utf-8")
+skill += "\n<!-- " + marker + " -->\n"
+for base in (home / ".claude/skills", home / ".agents/skills", home / ".gemini/config/skills"):
+    managed_file(base / "english-tutor/SKILL.md", skill)
+command = (source / "adapters/opencode/english-tutor.md").read_text(encoding="utf-8")
+managed_file(home / ".config/opencode/commands/english-tutor.md", command + "\n<!-- " + marker + " -->\n")
+launcher = home / ".local/bin/english-tutor"
+managed_file(launcher, '#!/usr/bin/env python3\n# ' + marker + '\nimport runpy\nfrom pathlib import Path\nrunpy.run_path(str(Path.home() / ".config/english-tutor/tutorctl.py"), run_name="__main__")\n')
+launcher.chmod(0o755)
+
 def update_json(path, edit):
     path.parent.mkdir(parents=True, exist_ok=True)
     data = json.loads(path.read_text()) if path.exists() else {}

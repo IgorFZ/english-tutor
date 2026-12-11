@@ -8,11 +8,52 @@ All adapters use `~/.english-tutor/practice.jsonl` as a shared, local log. The a
 
 ## Preferences and diagnostics
 
-Run `python3 ~/.config/english-tutor/tutorctl.py preferences` to view settings and `python3 ~/.config/english-tutor/tutorctl.py doctor` to check configuration. Set preferences with `set KEY VALUE`: `enabled true|false`, `logging true|false`, `mode grammar|natural`, `frequency each-message|occasional`, or `explanation_language Portuguese` (or another language). Restart conversations to apply changes. `review` counts recorded categories; `export` prints JSON to standard output. To delete history, delete `~/.english-tutor/practice.jsonl` yourself. Never publish an export without reviewing it.
+After installation, use the `english-tutor` command in a terminal:
+
+```sh
+english-tutor settings
+english-tutor language Portuguese
+english-tutor corrections occasional
+english-tutor mode natural
+english-tutor logging off
+english-tutor off
+english-tutor on
+english-tutor review
+english-tutor doctor
+```
+
+If the command is not found, add `~/.local/bin` to your `PATH` or use `python3 ~/.config/english-tutor/tutorctl.py`. Start a new agent session and use `/english-tutor` in Claude Code, OpenCode, and Antigravity; in Codex use `$english-tutor` or select it from the skills menu. A Claude plugin installation may use `/english-tutor:english-tutor` instead. Add an action, for example `/english-tutor language Portuguese`. Agent availability can depend on the host version and skill discovery.
+
+You can also ask your agent directly:
+
+- “English tutor settings”
+- “Explain corrections in Portuguese”
+- “Suggest more natural English” or “Correct grammar only”
+- “Correct me occasionally” or “Correct me every time”
+- “Turn English logging off” or “Turn English corrections off”
+- “Review my English practice” or “Check English tutor”
+
+The agent applies changes through the local settings tool, subject to its permissions. You can turn corrections back on by saying “Turn English corrections on.” Settings are shared across agents; new conversations read them automatically. The agent should apply changes immediately in the current conversation too.
+
+For terminal use, run `python3 ~/.config/english-tutor/tutorctl.py --help`. `review` counts recorded categories; `export` prints JSON to standard output. To delete history, delete `~/.english-tutor/practice.jsonl` yourself. Never publish an export without reviewing it.
 
 ## Global installation
 
-Requires Python 3.9 or newer. Clone this repository, inspect `install-global.py`, and run:
+Requires Python 3.9 or newer, `curl`, and `tar`. Install the current `main` version with:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/IgorFZ/english-tutor/main/install.sh | bash
+```
+
+To inspect the installer before running it:
+
+```sh
+curl -fsSLO https://raw.githubusercontent.com/IgorFZ/english-tutor/main/install.sh
+less install.sh
+bash install.sh
+```
+
+Alternatively, clone the repository and run:
 
 ```sh
 git clone https://github.com/IgorFZ/english-tutor.git
