@@ -2,7 +2,7 @@
 
 ## Manage the tutor through conversation
 
-When the user asks to manage English tutor settings, do it directly using the installed program `python3 ~/.config/english-tutor/tutorctl.py`, subject to the host's normal permissions. Do not merely explain terminal commands if you can run them. Map natural language requests to these operations:
+When the user asks to manage English tutor settings, do it directly using the installed program `~/.local/bin/english-tutor`, subject to the host's normal permissions. Do not merely explain terminal commands if you can run them. Map natural language requests to these operations:
 
 - "English tutor settings" or "show my English settings": run `preferences` and show the current choices in plain language.
 - "Turn English corrections on/off": run `set enabled true/false`.

@@ -22,7 +22,7 @@ english-tutor review
 english-tutor doctor
 ```
 
-If the command is not found, add `~/.local/bin` to your `PATH` or use `python3 ~/.config/english-tutor/tutorctl.py`. Start a new agent session and use `/english-tutor` in Claude Code, OpenCode, and Antigravity; in Codex use `$english-tutor` or select it from the skills menu. A Claude plugin installation may use `/english-tutor:english-tutor` instead. Add an action, for example `/english-tutor language Portuguese`. Agent availability can depend on the host version and skill discovery.
+If the command is not found, add `~/.local/bin` to your `PATH` or use `~/.local/bin/english-tutor`. Start a new agent session and use `/english-tutor` in Claude Code, OpenCode, and Antigravity; in Codex use `$english-tutor` or select it from the skills menu. A Claude plugin installation may use `/english-tutor:english-tutor` instead. Add an action, for example `/english-tutor language Portuguese`. Agent availability can depend on the host version and skill discovery.
 
 You can also ask your agent directly:
 
@@ -35,11 +35,11 @@ You can also ask your agent directly:
 
 The agent applies changes through the local settings tool, subject to its permissions. You can turn corrections back on by saying “Turn English corrections on.” Settings are shared across agents; new conversations read them automatically. The agent should apply changes immediately in the current conversation too.
 
-For terminal use, run `python3 ~/.config/english-tutor/tutorctl.py --help`. `review` counts recorded categories; `export` prints JSON to standard output. To delete history, delete `~/.english-tutor/practice.jsonl` yourself. Never publish an export without reviewing it.
+For terminal use, run `english-tutor --help`. `review` counts recorded categories; `export` prints JSON to standard output. To delete history, delete `~/.english-tutor/practice.jsonl` yourself. Never publish an export without reviewing it.
 
 ## Global installation
 
-Requires Python 3.9 or newer, `curl`, and `tar`. Install the current `main` version with:
+Requires `curl`, a SHA-256 utility, and Linux or macOS on x86-64 or ARM64. No Python or Go installation is needed. Install the current `main` version with:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/IgorFZ/english-tutor/main/install.sh | bash
@@ -58,11 +58,12 @@ Alternatively, clone the repository and run:
 ```sh
 git clone https://github.com/IgorFZ/english-tutor.git
 cd english-tutor
-python3 install-global.py
-python3 ~/.config/english-tutor/tutorctl.py doctor
+go build -o english-tutor .
+./english-tutor install
+english-tutor doctor
 ```
 
-The installer copies the tutor into `~/.config/english-tutor` and adds settings to Claude Code, Codex, OpenCode, and Antigravity even if a particular agent is not installed. It preserves existing JSON values but rewrites formatting. Review the script and back up your configuration before running it. It supports JSON, not JSONC, for the files it edits. Restart agent sessions; Codex users must review and trust the hooks using `/hooks`. To disable correction without changing configuration, run `python3 ~/.config/english-tutor/tutorctl.py set enabled false`.
+The installer places the executable in `~/.local/bin/english-tutor` and adds settings to Claude Code, Codex, OpenCode, and Antigravity even if a particular agent is not installed. It preserves existing JSON values but rewrites formatting. Review the script and back up your configuration before running it. It supports JSON, not JSONC, for the files it edits. Restart agent sessions; Codex users must review and trust the hooks using `/hooks`. To disable correction without changing configuration, run `english-tutor off`.
 
 ## Claude Code
 
@@ -76,7 +77,7 @@ The plugin's SessionStart and UserPromptSubmit hooks load the instructions autom
 
 ## Codex
 
-Install this directory as a local plugin through a local marketplace using [Codex's plugin packaging documentation](https://developers.openai.com/plugins/build/plugins). Bundled lifecycle hooks require a manually installed Codex desktop plugin and a Codex version that supports these hooks. Open `/hooks` to review and trust both hooks; then start a new session. Installing alone does not trust them. The same commands also work with Codex's Claude-compatible `CLAUDE_PLUGIN_ROOT` environment variable.
+Install this directory as a local plugin through a local marketplace using [Codex's plugin packaging documentation](https://developers.openai.com/plugins/build/plugins). Bundled lifecycle hooks require a manually installed Codex desktop plugin and a Codex version that supports these hooks. Open `/hooks` to review and trust both hooks; then start a new session. Installing alone does not trust them. The plugin hooks require the `english-tutor` binary installed in `~/.local/bin`.
 
 For environments that do not load plugin hooks, add the contents of `instructions.md` to your user-level Codex instructions instead. Do not replace existing instructions. The included skill can also be invoked for an explicit review, but a skill alone does not guarantee automatic corrections.
 
@@ -106,4 +107,4 @@ This is an instruction-based tutor, so the host model can occasionally miss a co
 
 ## Development
 
-Run `python3 -m unittest discover -s tests -v`. Tests use temporary home directories and do not modify your personal agent settings.
+Run `go test ./...`. Tests use temporary home directories and do not modify your personal agent settings.

@@ -1,6 +1,6 @@
 {
   "hooks": {
-    "SessionStart": [{ "matcher": "startup", "hooks": [{ "type": "command", "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/tutor.py\" session" }] }],
-    "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/tutor.py\" prompt" }] }]
+    "SessionStart": [{ "matcher": "startup", "hooks": [{ "type": "command", "command": "\"$HOME/.local/bin/english-tutor\" hook session" }] }],
+    "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "\"$HOME/.local/bin/english-tutor\" hook prompt" }] }]
   }
 }
