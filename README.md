@@ -1,6 +1,6 @@
 # English Tutor for coding agents
 
-Practice English while using Claude Code, Codex, OpenCode, or Google Antigravity. Corrections are brief and your coding task remains the priority.
+Practice English while using Claude Code, Codex, OpenCode, Gemini CLI, Antigravity, Cursor, GitHub Copilot CLI, Qwen Code, Kimi Code, Amp, Aider, Windsurf, Continue, or Crush. Corrections are brief and your coding task remains the priority.
 
 Inspired by [Luna's English tutor using Claude Code hooks](https://blog.stackademic.com/turning-my-coding-tool-into-an-english-tutor-with-claude-code-hooks-de3384f09b7f), this package asks your coding assistant to make brief, useful corrections while still doing your work. It uses the assistant's existing model; it does not call a separate model or API.
 
@@ -12,6 +12,9 @@ After installation, use the `english-tutor` command in a terminal:
 
 ```sh
 english-tutor settings
+english-tutor agents
+english-tutor install --agent opencode,claude
+english-tutor uninstall --agent cursor
 english-tutor language Portuguese
 english-tutor corrections occasional
 english-tutor mode natural
@@ -66,7 +69,45 @@ go build -o english-tutor .
 english-tutor doctor
 ```
 
-The installer places the executable in `~/.local/bin/english-tutor` and adds settings to Claude Code, Codex, OpenCode, and Antigravity even if a particular agent is not installed. It preserves existing JSON values but rewrites formatting. Review the script and back up your configuration before running it. It supports JSON, not JSONC, for the files it edits. Restart agent sessions; Codex users must review and trust the hooks using `/hooks`. To disable correction without changing configuration, run `english-tutor off`.
+The installer places the executable in `~/.local/bin/english-tutor` and configures coding agents. It preserves existing JSON values but rewrites formatting. Review the script and back up your configuration before running it. Restart agent sessions; Codex users must review and trust the hooks using `/hooks`. To disable correction without changing configuration, run `english-tutor off`.
+
+### Choosing which agents to install
+
+`english-tutor install` detects which agents are present (binary on `PATH` or an existing config directory) and which are already configured. In a terminal it shows a checklist preselecting detected/configured agents (type a number to toggle, Enter to confirm). In scripts (`curl | bash`, CI) it installs non-interactively for detected and previously configured agents; if none is found at all, it falls back to installing for every supported agent (earlier versions installed for four agents unconditionally). Options:
+
+```sh
+english-tutor agents                                  # detection table
+english-tutor install --list                          # same, before installing
+english-tutor install --agent opencode,claude         # explicit selection (aliases: claude-code, antigravity, github-copilot, kimi-code)
+english-tutor install cursor                          # positional form also works
+english-tutor install --all                           # every supported agent
+english-tutor install --dry-run                       # print the plan, write nothing
+english-tutor install -y                              # skip the checklist, auto-detect
+english-tutor uninstall --agent cursor                # remove per-agent integrations
+english-tutor uninstall --all                         # remove everything, including the binary
+```
+
+Selected agents are recorded in `~/.english-tutor/installed.json` so `update` and `uninstall` know the previous choice; `doctor` re-derives status from the files on disk, so it stays correct even if that file is deleted. Any extra arguments after `bash install.sh` are passed to `english-tutor install` (for `curl | bash`, use `bash -s -- --agent opencode`).
+
+### Supported agents
+
+| Agent | Detection | Integration |
+| --- | --- | --- |
+| Claude Code | `claude`, `~/.claude` | SessionStart/UserPromptSubmit hooks + skill (`~/.claude/skills`) |
+| Codex | `codex`, `~/.codex` | Hooks (`~/.codex/hooks.json`) + skill (`~/.agents/skills`) |
+| OpenCode | `opencode`, `~/.config/opencode` | `instructions` in `opencode.json`, or a block in `~/.config/opencode/AGENTS.md` when only `opencode.jsonc` exists (JSONC is never rewritten) + `/english-tutor` command + skill |
+| Gemini CLI / Antigravity | `gemini`/`agy`, `~/.gemini` | Block in `~/.gemini/GEMINI.md` + skill |
+| Cursor | `cursor`/`cursor-agent`, `~/.cursor` | Tutor skill in `~/.cursor/skills` (see Limitations) |
+| GitHub Copilot CLI | `copilot`, `$COPILOT_HOME` or `~/.copilot` | Block in `copilot-instructions.md` |
+| Qwen Code | `qwen`, `~/.qwen` | Block in `~/.qwen/QWEN.md` |
+| Kimi Code | `kimi`, `$KIMI_CODE_HOME` or `~/.kimi-code` | Block in `AGENTS.md` (best-effort) |
+| Amp | `amp`, `~/.config/amp` | Block in `~/.config/amp/AGENTS.md` |
+| Aider | `aider`, `~/.aider.conf.yml` | Shared instructions added to `read:` in `~/.aider.conf.yml` |
+| Windsurf | `windsurf`, `~/.codeium/windsurf` | Block in `memories/global_rules.md` |
+| Continue | `~/.continue` | Rule file in `~/.continue/rules` |
+| Crush | `crush`, `~/.config/crush` | Block in `~/.config/crush/CRUSH.md` |
+
+`english-tutor doctor` reports, per agent, whether it was detected and whether English Tutor is configured (add `--json` for machine-readable output).
 
 ## Claude Code
 
@@ -86,7 +127,11 @@ For environments that do not load plugin hooks, add the contents of `instruction
 
 ## OpenCode
 
-Add the absolute path to `instructions.md` to the existing `instructions` array in your global `~/.config/opencode/opencode.json` or the project `opencode.json` (merge with existing settings):
+`english-tutor install --agent opencode` wires everything up: it installs the `/english-tutor` command (`~/.config/opencode/commands/english-tutor.md`) and the skill (`~/.config/opencode/skills`), and registers the always-on instructions (`~/.config/english-tutor/instructions.md`) in the `instructions` array of `~/.config/opencode/opencode.json` — preserving your other settings and never duplicating the entry on re-install.
+
+If your global config is `opencode.jsonc` instead (JSON with comments), the installer does not rewrite it as plain JSON and does not create a competing `opencode.json`. It puts the instructions in a managed block in `~/.config/opencode/AGENTS.md`, which OpenCode also loads as global instructions.
+
+Manual equivalent — add the absolute path to `instructions.md` to the existing `instructions` array in your global `~/.config/opencode/opencode.json` or the project `opencode.json` (merge with existing settings):
 
 ```json
 {
@@ -94,7 +139,7 @@ Add the absolute path to `instructions.md` to the existing `instructions` array 
 }
 ```
 
-Restart OpenCode. This uses [OpenCode's instruction-file support](https://opencode.ai/docs/config/), rather than a version-specific JavaScript plugin API. Remove the entry to disable it.
+Restart OpenCode. This uses [OpenCode's instruction-file support](https://opencode.ai/docs/config/), rather than a version-specific JavaScript plugin API. Remove the entry (or run `english-tutor uninstall --agent opencode`) to disable it.
 
 ## Google Antigravity (agy)
 
@@ -106,7 +151,7 @@ Start a new session and send `Can you help me make a new component? I want add a
 
 ## Limitations
 
-This is an instruction-based tutor, so the host model can occasionally miss a correction, over-correct, omit a log entry, or ignore the review instruction. OpenCode and Antigravity use always-on instructions rather than SessionStart hooks, so the initial review is best-effort. Logging may require user approval under your host's existing rules, and may not work in hosted or sandboxed sessions. No message or log is sent to a separate service by this package, though your normal assistant provider processes conversation context and any log excerpts it reads.
+This is an instruction-based tutor, so the host model can occasionally miss a correction, over-correct, omit a log entry, or ignore the review instruction. OpenCode and Antigravity use always-on instructions rather than SessionStart hooks, so the initial review is best-effort. Cursor has no documented file-based always-on user rule, so it receives the tutor instructions as a skill in `~/.cursor/skills`; the model decides when to apply it, which makes corrections there best-effort (use `/english-tutor` to invoke it explicitly). Detection in WSL may find agents installed on the Windows side via their config directories even when the binary is not on the Linux `PATH`. Logging may require user approval under your host's existing rules, and may not work in hosted or sandboxed sessions. No message or log is sent to a separate service by this package, though your normal assistant provider processes conversation context and any log excerpts it reads.
 
 ## Development
 

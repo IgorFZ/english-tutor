@@ -20,6 +20,7 @@ curl -fsSL "$release_url/$asset" -o "$tmpdir/$asset"
 curl -fsSL "$release_url/$asset.sha256" -o "$tmpdir/$asset.sha256"
 (cd "$tmpdir" && verify "$asset.sha256")
 chmod +x "$tmpdir/$asset"
-"$tmpdir/$asset" install
+"$tmpdir/$asset" install "$@"
 printf '\nRun english-tutor settings. Restart your coding agents.\n'
+printf 'Tip: pass install options through, e.g. bash install.sh --agent opencode,claude or --list.\n'
 printf 'If the command is not found, add ~/.local/bin to your PATH.\n'

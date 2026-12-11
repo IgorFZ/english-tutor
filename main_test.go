@@ -70,10 +70,10 @@ func TestInstallationMigratesHooks(t *testing.T) {
 	if err := write(path, []byte(`{"hooks":{"UserPromptSubmit":[{"hooks":[{"type":"command","command":"existing"},{"type":"command","command":"python3 \"/home/me/.config/english-tutor/hooks/tutor.py\" prompt"}]}]}}`), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := install(); err != nil {
+	if err := runInstall([]string{"--agent", "codex", "--yes"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := install(); err != nil {
+	if err := runInstall([]string{"--agent", "codex", "--yes"}); err != nil {
 		t.Fatal(err)
 	}
 	b, err := os.ReadFile(path)

@@ -74,7 +74,7 @@ func save(p prefs) error {
 	if e != nil {
 		return e
 	}
-	return os.WriteFile(filepath.Join(dataDir(), "preferences.json"), append(b, '\n'), 0600)
+	return write(filepath.Join(dataDir(), "preferences.json"), append(b, '\n'), 0600)
 }
 func output(v any) error {
 	b, e := json.MarshalIndent(v, "", "  ")
@@ -192,9 +192,13 @@ func run(args []string) error {
 	}
 	switch args[0] {
 	case "install":
-		return install()
+		return runInstall(args[1:])
+	case "uninstall", "remove":
+		return runUninstall(args[1:])
+	case "agents":
+		return runAgents(args[1:])
 	case "update":
-		return update()
+		return update(args[1:])
 	case "hook":
 		if len(args) != 2 {
 			return errors.New("usage: english-tutor hook prompt|session")
@@ -258,16 +262,7 @@ func run(args []string) error {
 		}
 		return nil
 	case "doctor":
-		for _, p := range []string{".claude/settings.json", ".codex/hooks.json", ".config/opencode/opencode.json", ".gemini/GEMINI.md"} {
-			b, e := os.ReadFile(filepath.Join(home(), p))
-			status := "not detected"
-			if e == nil && strings.Contains(string(b), "english-tutor") {
-				status = "configured"
-			}
-			fmt.Printf("%s: %s\n", p, status)
-		}
-		fmt.Println("Codex hooks require trust in /hooks; configuration detection does not verify runtime behavior.")
-		return nil
+		return runDoctor(args[1:])
 	case "help", "--help", "-h":
 		fmt.Print(helpText)
 		return nil
@@ -281,10 +276,26 @@ const helpText = `English Tutor — practice English while working with coding a
 Usage: english-tutor <command> [options]
 
 Get started:
-  install                          Install or repair agent integrations
-  update                           Install the latest published release
+  install [options]                Install or repair agent integrations
+  uninstall [options]              Remove tutor integrations per agent
+  agents                           List known coding agents and detection status
+  update [install options]         Install the latest published release
   settings                         Show current settings (also the default)
   on / off                         Enable or disable corrections
+
+Install/uninstall options:
+  --agent claude,opencode          Only these agents (repeatable/comma-separated)
+  <agent>...                       Same as --agent, e.g. 'install opencode'
+  --all                            Every supported agent
+  --list                           (install) list agents + detection, then exit
+  --dry-run                        Show what would change, write nothing
+  -y, --yes                        Skip the interactive checklist
+
+With no options, 'install' asks interactively in a terminal (detected and
+previously configured agents pre-selected); in scripts it auto-detects
+installed agents, falling back to all agents when none is detected.
+Supported agents: claude, codex, opencode, gemini, cursor, copilot, qwen,
+kimi, amp, aider, windsurf, continue, crush. Run 'english-tutor agents'.
 
 Customize corrections:
   language <language>              Choose the explanation language
@@ -300,6 +311,10 @@ Practice and troubleshooting:
   help                             Show this help
 
 Examples:
+  english-tutor install --agent opencode,claude
+  english-tutor install --dry-run
+  english-tutor agents
+  english-tutor uninstall --agent cursor
   english-tutor language Portuguese
   english-tutor corrections occasional
   english-tutor logging off
@@ -352,7 +367,14 @@ func fetchReleaseAsset(client *http.Client, base, asset string) ([]byte, error) 
 	return binary, nil
 }
 
-func update() error {
+func update(args []string) error {
+	// --list/--dry-run are install-only reporting modes; forwarding them
+	// here would download a release and then not install it.
+	for _, a := range args {
+		if a == "--list" || a == "--dry-run" {
+			return fmt.Errorf("update does not support %s (use `english-tutor install %s ...`)", a, a)
+		}
+	}
 	if (runtime.GOOS != "linux" && runtime.GOOS != "darwin") || (runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64") {
 		return fmt.Errorf("no published binary for %s/%s", runtime.GOOS, runtime.GOARCH)
 	}
@@ -389,7 +411,13 @@ func update() error {
 	if err = os.WriteFile(path, data, 0700); err != nil {
 		return err
 	}
-	cmd := exec.Command(path, "install")
+	// Forward agent-selection flags (e.g. --agent opencode); with none
+	// given, reinstall non-interactively for detected/configured agents.
+	installArgs := append([]string{"install"}, args...)
+	if len(args) == 0 {
+		installArgs = append(installArgs, "--yes")
+	}
+	cmd := exec.Command(path, installArgs...)
 	cmd.Stdout, cmd.Stderr, cmd.Stdin = os.Stdout, os.Stderr, os.Stdin
 	if err = cmd.Run(); err != nil {
 		return fmt.Errorf("install update: %w", err)
@@ -412,14 +440,49 @@ func readJSON(path string) (map[string]any, error) {
 	if e != nil {
 		return nil, e
 	}
-	e = json.Unmarshal(b, &m)
-	return m, e
+	// UseNumber keeps large integers exact instead of rounding them
+	// through float64.
+	dec := json.NewDecoder(strings.NewReader(string(b)))
+	dec.UseNumber()
+	if e = dec.Decode(&m); e != nil {
+		return m, e
+	}
+	if m == nil { // file contained literal `null`
+		m = map[string]any{}
+	}
+	return m, nil
 }
+
+// write replaces path atomically: data lands in a temp file in the same
+// directory first, so a failed write (disk full, quota) never truncates
+// an existing config file.
 func write(path string, b []byte, mode os.FileMode) error {
-	if e := os.MkdirAll(filepath.Dir(path), 0755); e != nil {
+	dir := filepath.Dir(path)
+	if e := os.MkdirAll(dir, 0755); e != nil {
 		return e
 	}
-	return os.WriteFile(path, b, mode)
+	tmp, e := os.CreateTemp(dir, ".english-tutor-*")
+	if e != nil {
+		return e
+	}
+	tmpName := tmp.Name()
+	defer os.Remove(tmpName) // no-op after successful rename
+	if e := tmp.Chmod(mode); e != nil {
+		tmp.Close()
+		return e
+	}
+	if _, e := tmp.Write(b); e != nil {
+		tmp.Close()
+		return e
+	}
+	if e := tmp.Sync(); e != nil {
+		tmp.Close()
+		return e
+	}
+	if e := tmp.Close(); e != nil {
+		return e
+	}
+	return os.Rename(tmpName, path)
 }
 func updateJSON(path string, f func(map[string]any) error) error {
 	m, e := readJSON(path)
@@ -434,151 +497,4 @@ func updateJSON(path string, f func(map[string]any) error) error {
 		return e
 	}
 	return write(path, append(b, '\n'), 0600)
-}
-func install() error {
-	h := home()
-	bin := filepath.Join(h, ".local/bin/english-tutor")
-	executable, e := os.Executable()
-	if e != nil {
-		return e
-	}
-	raw, e := os.ReadFile(executable)
-	if e != nil {
-		return e
-	}
-	if e = write(bin+".new", raw, 0755); e != nil {
-		return e
-	}
-	if e = os.Rename(bin+".new", bin); e != nil {
-		return e
-	}
-	if e = os.Chmod(bin, 0755); e != nil {
-		return e
-	}
-	marker := "english-tutor managed entry point"
-	managed := func(path, body string) error {
-		old, e := os.ReadFile(path)
-		if e == nil && !strings.Contains(string(old), marker) {
-			return fmt.Errorf("refusing to overwrite %s", path)
-		}
-		if e != nil && !errors.Is(e, os.ErrNotExist) {
-			return e
-		}
-		return write(path, []byte(body+"\n<!-- "+marker+" -->\n"), 0644)
-	}
-	for _, base := range []string{".claude/skills", ".agents/skills", ".gemini/config/skills"} {
-		if e = managed(filepath.Join(h, base, "english-tutor/SKILL.md"), skill); e != nil {
-			return e
-		}
-	}
-	if e = managed(filepath.Join(h, ".config/opencode/commands/english-tutor.md"), command); e != nil {
-		return e
-	}
-	for _, path := range []string{".claude/settings.json", ".codex/hooks.json"} {
-		e = updateJSON(filepath.Join(h, path), func(m map[string]any) error {
-			hooks, ok := m["hooks"].(map[string]any)
-			if !ok {
-				if m["hooks"] != nil {
-					return errors.New("invalid hooks")
-				}
-				hooks = map[string]any{}
-				m["hooks"] = hooks
-			}
-			for _, event := range []string{"SessionStart", "UserPromptSubmit"} {
-				mode := "prompt"
-				if event == "SessionStart" {
-					mode = "session"
-				}
-				existing, ok := hooks[event].([]any)
-				if !ok && hooks[event] != nil {
-					return errors.New("invalid hook list")
-				}
-				groups := []any{}
-				for _, g := range existing {
-					group, ok := g.(map[string]any)
-					if !ok {
-						groups = append(groups, g)
-						continue
-					}
-					hs, ok := group["hooks"].([]any)
-					if !ok {
-						groups = append(groups, g)
-						continue
-					}
-					kept := []any{}
-					for _, item := range hs {
-						v, ok := item.(map[string]any)
-						if !ok {
-							kept = append(kept, item)
-							continue
-						}
-						cmd, _ := v["command"].(string)
-						if strings.Contains(cmd, "english-tutor/hooks/tutor.py") || strings.Contains(cmd, "english-tutor\" hook ") {
-							continue
-						}
-						kept = append(kept, item)
-					}
-					if len(kept) > 0 {
-						group["hooks"] = kept
-						groups = append(groups, group)
-					}
-				}
-				group := map[string]any{"hooks": []any{map[string]any{"type": "command", "command": fmt.Sprintf("%q hook %s", bin, mode)}}}
-				if event == "SessionStart" {
-					group["matcher"] = "startup"
-				}
-				hooks[event] = append(groups, group)
-			}
-			return nil
-		})
-		if e != nil {
-			return e
-		}
-	}
-	e = updateJSON(filepath.Join(h, ".config/opencode/opencode.json"), func(m map[string]any) error {
-		p := filepath.Join(h, ".config/english-tutor/instructions.md")
-		list, ok := m["instructions"].([]any)
-		if !ok && m["instructions"] != nil {
-			return errors.New("invalid instructions")
-		}
-		found := false
-		for _, v := range list {
-			if v == p {
-				found = true
-			}
-		}
-		if !found {
-			list = append(list, p)
-		}
-		m["instructions"] = list
-		return nil
-	})
-	if e != nil {
-		return e
-	}
-	if e = write(filepath.Join(h, ".config/english-tutor/instructions.md"), []byte(instructions), 0644); e != nil {
-		return e
-	}
-	p := filepath.Join(h, ".gemini/GEMINI.md")
-	old, e := os.ReadFile(p)
-	if e != nil && !errors.Is(e, os.ErrNotExist) {
-		return e
-	}
-	start, end := "<!-- english-tutor:start -->", "<!-- english-tutor:end -->"
-	block := start + "\n" + strings.TrimSpace(instructions) + "\n" + end
-	oldText := string(old)
-	if i := strings.Index(oldText, start); i >= 0 {
-		j := strings.Index(oldText[i:], end)
-		if j < 0 {
-			return errors.New("incomplete existing tutor block")
-		}
-		oldText = oldText[:i] + block + oldText[i+j+len(end):]
-	} else {
-		oldText = strings.TrimRight(oldText, "\n") + "\n\n" + block + "\n"
-	}
-	if e = write(p, []byte(oldText), 0644); e != nil {
-		return e
-	}
-	fmt.Println("Installed English Tutor. Restart your agents and trust Codex hooks in /hooks.")
-	return nil
 }
