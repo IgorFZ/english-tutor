@@ -20,7 +20,10 @@ english-tutor off
 english-tutor on
 english-tutor review
 english-tutor doctor
+english-tutor update
 ```
+
+`english-tutor update` downloads the latest published release for your platform, verifies its SHA-256 checksum, and updates the executable and agent integrations. Your settings and practice log are retained.
 
 If the command is not found, add `~/.local/bin` to your `PATH` or use `~/.local/bin/english-tutor`. Start a new agent session and use `/english-tutor` in Claude Code, OpenCode, and Antigravity; in Codex use `$english-tutor` or select it from the skills menu. A Claude plugin installation may use `/english-tutor:english-tutor` instead. Add an action, for example `/english-tutor language Portuguese`. Agent availability can depend on the host version and skill discovery.
 

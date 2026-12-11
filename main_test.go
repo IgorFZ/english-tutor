@@ -1,12 +1,45 @@
 package main
 
 import (
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 )
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestFetchReleaseAssetChecksChecksum(t *testing.T) {
+	data := []byte("test binary")
+	sum := sha256.Sum256(data)
+	valid := true
+	client := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		body := string(data)
+		if strings.HasSuffix(r.URL.Path, ".sha256") {
+			if valid {
+				body = fmt.Sprintf("%x  tutor\n", sum)
+			} else {
+				body = fmt.Sprintf("%064d  tutor\n", 0)
+			}
+		}
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header)}, nil
+	})}
+	got, err := fetchReleaseAsset(client, "https://example.test", "tutor")
+	if err != nil || string(got) != string(data) {
+		t.Fatalf("%q %v", got, err)
+	}
+	valid = false
+	if _, err := fetchReleaseAsset(client, "https://example.test", "tutor"); err == nil {
+		t.Fatal("accepted an invalid checksum")
+	}
+}
 
 func isolate(t *testing.T) string {
 	t.Helper()

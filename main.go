@@ -2,14 +2,22 @@ package main
 
 import (
 	"bufio"
+	"crypto/sha256"
 	_ "embed"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
+	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
+	"time"
 	"unicode"
 )
 
@@ -185,6 +193,8 @@ func run(args []string) error {
 	switch args[0] {
 	case "install":
 		return install()
+	case "update":
+		return update()
 	case "hook":
 		if len(args) != 2 {
 			return errors.New("usage: english-tutor hook prompt|session")
@@ -259,11 +269,133 @@ func run(args []string) error {
 		fmt.Println("Codex hooks require trust in /hooks; configuration detection does not verify runtime behavior.")
 		return nil
 	case "help", "--help", "-h":
-		fmt.Println("english-tutor install | settings | on | off | language LANGUAGE | mode grammar|natural | corrections occasional|each-message | logging on|off | review | export | doctor")
+		fmt.Print(helpText)
 		return nil
 	default:
 		return fmt.Errorf("unknown command: %s", args[0])
 	}
+}
+
+const helpText = `English Tutor — practice English while working with coding agents.
+
+Usage: english-tutor <command> [options]
+
+Get started:
+  install                          Install or repair agent integrations
+  update                           Install the latest published release
+  settings                         Show current settings (also the default)
+  on / off                         Enable or disable corrections
+
+Customize corrections:
+  language <language>              Choose the explanation language
+  mode grammar|natural             Correct grammar or suggest natural phrasing
+  corrections each-message|occasional
+                                   Choose how often to correct
+  logging on|off                   Enable or disable the practice log
+
+Practice and troubleshooting:
+  review                           Count recorded correction patterns
+  export                           Print practice history as JSON
+  doctor                           Check agent configuration
+  help                             Show this help
+
+Examples:
+  english-tutor language Portuguese
+  english-tutor corrections occasional
+  english-tutor logging off
+  english-tutor update
+
+Settings and practice history are stored in ~/.english-tutor/.
+After installing or updating, restart your agents and review Codex hooks with /hooks.
+`
+
+// fetchReleaseAsset fetches the binary and matching checksum from the same release.
+func fetchReleaseAsset(client *http.Client, base, asset string) ([]byte, error) {
+	fetch := func(name string, limit int64) ([]byte, error) {
+		resp, err := client.Get(base + "/" + name)
+		if err != nil {
+			return nil, err
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			return nil, fmt.Errorf("download %s: HTTP %d", name, resp.StatusCode)
+		}
+		data, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+		if err != nil {
+			return nil, err
+		}
+		if int64(len(data)) > limit {
+			return nil, fmt.Errorf("download %s exceeds size limit", name)
+		}
+		return data, nil
+	}
+	checksum, err := fetch(asset+".sha256", 4096)
+	if err != nil {
+		return nil, err
+	}
+	fields := strings.Fields(string(checksum))
+	if len(fields) != 2 || strings.TrimPrefix(fields[1], "*") != asset {
+		return nil, errors.New("invalid checksum file")
+	}
+	expected, err := hex.DecodeString(fields[0])
+	if err != nil || len(expected) != sha256.Size {
+		return nil, errors.New("invalid SHA-256 checksum")
+	}
+	binary, err := fetch(asset, 64<<20)
+	if err != nil {
+		return nil, err
+	}
+	actual := sha256.Sum256(binary)
+	if !strings.EqualFold(hex.EncodeToString(actual[:]), fields[0]) {
+		return nil, errors.New("release binary checksum mismatch")
+	}
+	return binary, nil
+}
+
+func update() error {
+	if (runtime.GOOS != "linux" && runtime.GOOS != "darwin") || (runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64") {
+		return fmt.Errorf("no published binary for %s/%s", runtime.GOOS, runtime.GOARCH)
+	}
+	client := &http.Client{Timeout: 60 * time.Second}
+	resp, err := client.Get("https://api.github.com/repos/IgorFZ/english-tutor/releases/latest")
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("find latest release: HTTP %d", resp.StatusCode)
+	}
+	var release struct {
+		Tag string `json:"tag_name"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&release); err != nil {
+		return err
+	}
+	if release.Tag == "" || strings.ContainsAny(release.Tag, "/\\") {
+		return errors.New("invalid release tag")
+	}
+	asset := "english-tutor-" + runtime.GOOS + "-" + runtime.GOARCH
+	base := "https://github.com/IgorFZ/english-tutor/releases/download/" + url.PathEscape(release.Tag)
+	data, err := fetchReleaseAsset(client, base, asset)
+	if err != nil {
+		return err
+	}
+	dir, err := os.MkdirTemp("", "english-tutor-update-*")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dir)
+	path := filepath.Join(dir, "english-tutor")
+	if err = os.WriteFile(path, data, 0700); err != nil {
+		return err
+	}
+	cmd := exec.Command(path, "install")
+	cmd.Stdout, cmd.Stderr, cmd.Stdin = os.Stdout, os.Stderr, os.Stdin
+	if err = cmd.Run(); err != nil {
+		return fmt.Errorf("install update: %w", err)
+	}
+	fmt.Println("Updated to", release.Tag)
+	return nil
 }
 func main() {
 	if e := run(os.Args[1:]); e != nil {
